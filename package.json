@@ -2,11 +2,12 @@
   "name": "workout-tracker",
   "version": "1.0.0",
   "private": true,
-  "description": "Offline workout tracker — web app (GitHub Pages) and Android app (Capacitor)",
+  "description": "Offline workout tracker \u2014 web app (GitHub Pages) and Android app (Capacitor)",
   "scripts": {
     "build:web": "node scripts/build-www.mjs",
     "sync": "npm run build:web && npx cap sync android",
-    "apk": "npm run sync && cd android && ./gradlew assembleDebug"
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^9.0.0",

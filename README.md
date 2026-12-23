@@ -1,60 +1,91 @@
 # Workout Tracker
 
-Offline phone web app for running Plan A / Plan B gym sessions: checklist, rest timer, session stopwatch, machine settings, weight prefill, weekly counts, JSON backup.
+A simple gym companion for running your workout plans. Tick off each set as you go, and a rest timer starts. It remembers your weights and machine settings from last time and counts how many times you've done each plan this week.
 
-Spec: `_bmad-output/specs/spec-workout-tracker/SPEC.md`
+It works with no signal, needs no account, and keeps your data on your phone.
 
-## Run locally
+## Get the app
+
+### Android
+
+1. On your phone, download **[workout-tracker.apk](https://github.com/JSackey101/workout-tracker/releases/latest/download/workout-tracker.apk)**.
+2. Open the downloaded file. If Android asks, allow your browser or Files app to install apps. If Play Protect warns that it's an unknown app, tap **Install anyway**.
+3. Open **Workout**. At your first workout, allow notifications. That's how the rest timer reaches you when your phone is locked.
+
+**To update,** download the latest APK from the same link and open it. Your data is kept.
+
+### iPhone, or any other phone
+
+1. Open **https://jsackey101.github.io/workout-tracker/** in Safari (or Chrome on Android).
+2. iPhone: tap **Share → Add to Home Screen**. Android Chrome: tap **⋮ → Install app**.
+3. Open it once while you're online. After that it works offline.
+
+The browser version can only sound the rest timer while the app is on screen, so it keeps your screen on during a workout. iPhones don't support vibration here.
+
+## Using it
+
+**Set up your plans (once)**
+1. Go to **Plans → Plan A → Add exercise**.
+2. Enter the name, sets × reps (or choose **Timed** for things like planks), starting weight, rest time, and machine settings such as *seat 4, pin 7*.
+3. If an exercise is in both plans, add it to the second plan by choosing it from **Use an exercise from another plan**. The two plans then share its weight history and settings.
+4. Optionally, set a **weekly target** for the plan, e.g. 2.
+
+**At the gym**
+1. On **Home**, tap **Start Plan A**. The plan you're due next is highlighted.
+2. Each set starts with the weight and reps from last time. Change them if needed. A new weight on set 1 carries through to the later sets.
+3. Tap **✓** when a set is done. The rest timer starts, and **+15s** or **Skip** adjust it. Tap **skip** for a set you're not doing.
+4. Your machine settings show on every exercise. Tap them to edit.
+5. Tap **Finish** when you're done.
+
+**Tracking.** **Home** shows how many times you've done each plan this week (Monday to Sunday). **History** shows past weeks and every workout's weights and reps.
+
+**Settings.** Change the weight unit, default rest, sounds and vibration, and the app's accent colour.
+
+## Your data
+
+Everything is stored only on your phone, so back it up now and then: **Settings → Export backup**, then save the file somewhere safe such as Google Drive or iCloud.
+
+- **New phone, or moving between the browser and the Android app:** export on the old one, then use **Import backup** on the new one. Importing replaces everything on that device.
+- Uninstalling the app, or clearing the browser's site data, erases your data unless you have a backup.
+
+---
+
+## Development
+
+Plain HTML/CSS/JS at the repo root, with no framework and no build step. This is also what GitHub Pages serves. The Android app wraps the same files with [Capacitor](https://capacitorjs.com).
+
+| Path | What |
+|---|---|
+| `index.html`, `app.js`, `styles.css` | The app. Data is kept in `localStorage`. |
+| `sw.js`, `manifest.webmanifest` | Offline cache and install metadata for the web version |
+| `android/`, `capacitor.config.json` | Capacitor Android project |
+| `scripts/build-www.mjs` | Copies the web files and plugin bundles into `www/` (generated) for Capacitor |
+| `scripts/release.sh` | Builds a signed APK and publishes a GitHub release |
+| `tests/e2e.mjs` | Headless Chrome end-to-end tests, including the native layer with mocked plugins |
+| `_bmad-output/specs/` | Product spec (BMAD) |
+
+**Run locally and test**
 
 ```sh
-python3 -m http.server 8765   # then open http://localhost:8765
+python3 -m http.server 8765          # http://localhost:8765
+node tests/e2e.mjs "$PWD/tests/out"  # needs the server running and Google Chrome
 ```
 
-No build step and no dependencies. Plain HTML/CSS/JS. Data lives in the browser's localStorage.
+**Ship a web change.** Bump `CACHE` in `sw.js`, then push to `main`. Installed copies update on their second launch.
 
-## Put it on your phone
-
-Install and offline use need HTTPS, so host it (GitHub Pages is free):
-
-1. Push this repo to GitHub, then go to **Settings → Pages → Deploy from branch → `main` / root**.
-2. Open the Pages URL on your phone. On iPhone (Safari): **Share → Add to Home Screen**. On Android (Chrome): **⋮ → Install app**.
-3. Open the app once while online. After that it works with no signal.
-
-Data is stored per device and per browser. Use **Settings → Export backup** now and then.
-
-## Android app (APK)
-
-Same code, packaged with [Capacitor](https://capacitorjs.com). In the app, rest and timed-set alerts arrive as system notifications even when the phone is locked, and vibration uses the phone's own vibration API.
-
-One-time setup (already done on this Mac):
+**Android setup (once).**
 
 ```sh
 brew install openjdk@21 && brew install --cask android-commandlinetools
 sdkmanager --sdk_root=$HOME/Library/Android/sdk "platform-tools" "platforms/android-37.0"
 npm install
-```
-
-Build:
-
-```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
-npm run apk     # → android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`npm run apk` copies the web files into `www/` (generated) along with the plugin scripts, syncs them into `android/`, and runs Gradle. Edit the web files at the repo root, never `www/` or `android/app/src/main/assets`.
+- `npm run apk` builds a debug APK, which goes to `android/app/build/outputs/apk/debug/`.
+- `npm run release` builds a signed release APK and publishes it as GitHub release `v<version>`. Bump `version` in `package.json` first; it also sets the Android version code. The working tree must be clean.
 
-Install: copy the APK to the phone and open it (allow "install unknown apps"), or with USB debugging on run `$ANDROID_HOME/platform-tools/adb install -r android/app/build/outputs/apk/debug/app-debug.apk`. Allow notifications when asked at your first workout.
+Edit the web files at the repo root only, never `www/` or `android/app/src/main/assets/`.
 
-The app keeps its own data, separate from the browser version. Use Export, then Import, to move your history across.
-
-## Shipping changes
-
-Bump `CACHE` in `sw.js` (e.g. `workout-v2`) so installed copies pick up the new files. The update lands on the second launch.
-
-## Tests
-
-```sh
-python3 -m http.server 8765 &
-node tests/e2e.mjs "$PWD/tests/out"   # headless Chrome; screenshots land in tests/out/shots
-```
+**Signing key.** Releases are signed with `~/.config/workout-tracker/release.jks`. `android/keystore.properties`, which is gitignored, points to it. **Back this folder up.** Android only installs an update if it's signed with the same key, so if the key is lost, users have to uninstall (losing their data unless they've exported it) before they can install a new build.
