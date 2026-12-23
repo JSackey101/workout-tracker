@@ -106,6 +106,36 @@ try {
   await shot('10-settings-custom');
   await ev(`document.querySelector('[data-act=accent][data-c=""]').click()`); await sleep(150);
   check(await ev(`document.documentElement.style.getPropertyValue('--accent')`) === '', 'reset to default accent');
+  // ---- Native (Capacitor) layer with mocked plugins ----
+  const mock = `window.__calls=[]; const rec=(n)=>async(o)=>{window.__calls.push([n,o]); return n==='checkPermissions'?{display:'granted'}:n==='checkExactNotificationSetting'?{exact_alarm:'granted'}:{};};
+    window.Capacitor={isNativePlatform:()=>true};
+    window.capacitorLocalNotifications={LocalNotifications:Object.fromEntries(['checkPermissions','requestPermissions','createChannel','checkExactNotificationSetting','cancel','schedule'].map(n=>[n,rec(n)]))};
+    window.capacitorHaptics={Haptics:{vibrate:rec('vibrate')}};
+    window.capacitorKeepAwake={KeepAwake:{keepAwake:rec('keepAwake'),allowSleep:rec('allowSleep')}};`;
+  await send('Page.enable');
+  const { result: { identifier } } = await send('Page.addScriptToEvaluateOnNewDocument', { source: mock });
+  await ev(`location.hash='#/home'; location.reload()`); await sleep(800);
+  await ev(`window.confirm=()=>true; 1`);
+  check(await ev(`!!Native`), 'native layer active under Capacitor');
+  await ev(`document.querySelector('[data-act=start][data-plan="'+state.plans[0].id+'"]').click()`); await sleep(200);
+  check(await ev(`__calls.some(c=>c[0]==='createChannel') && __calls.some(c=>c[0]==='keepAwake')`), 'notification channel + keep-awake set up on session start');
+  await ev(`state.exercises[activeSession().entries[0].exerciseId].rest=60; activeSession().entries[0].rest=60; document.querySelector('[data-act=toggle]').click()`); await sleep(100);
+  await ev(`__calls.length=0; document.dispatchEvent(new Event('pause'))`); await sleep(200);
+  const sched = await ev(`JSON.parse(JSON.stringify((__calls.find(c=>c[0]==='schedule')||[])[1]||null))`);
+  const n = sched?.notifications?.[0];
+  check(n && n.id === 1001 && n.title === 'Rest over' && /Leg press · set 2/.test(n.body) && n.isExactNotification === true && n.channelId === 'timers', 'pause schedules exact rest notification');
+  check(n && Math.abs(new Date(n.schedule.at).getTime() - (await ev('activeSession().rest.endsAt'))) < 5, 'notification time = rest end');
+  await ev(`__calls.length=0; document.dispatchEvent(new Event('resume'))`); await sleep(200);
+  check(await ev(`__calls.some(c=>c[0]==='cancel') && !__calls.some(c=>c[0]==='schedule')`), 'resume cancels pending notification');
+  await ev(`activeSession().rest.endsAt=Date.now()-60000; __calls.length=0; tick()`); await sleep(100);
+  check(await ev(`!activeSession().rest && !__calls.some(c=>c[0]==='vibrate')`), 'stale rest (ended while away) settles silently');
+  await ev(`activeSession().rest={endsAt:Date.now()-100,total:1000}; tick()`); await sleep(100);
+  check(await ev(`__calls.some(c=>c[0]==='vibrate')`), 'fresh rest end vibrates via Haptics');
+  await ev(`document.querySelector('[data-act=discard]') ? (location.hash='#/session') : 0`); await sleep(100);
+  await ev(`document.querySelector('[data-act=discard]').click()`); await sleep(100);
+  check(await ev(`__calls.some(c=>c[0]==='allowSleep')`), 'screen allowed to sleep after workout ends');
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+
   const errs = await ev(`window.__errs||[]`);
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 } finally { ws?.close(); chrome.kill(); }

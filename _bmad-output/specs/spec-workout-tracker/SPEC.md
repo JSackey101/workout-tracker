@@ -56,6 +56,7 @@ Vision + pain: one person alternates between two gym plans (A and B) and needs o
 ## Constraints
 
 - Phone web app, installable to the home screen; no app store.
+- Also packaged as a sideloaded Android app from the same codebase. There, timers that end while it is backgrounded or the phone is locked alert by exact system notification. No Play Store.
 - Fully offline: no account, no server; all data stored on the device.
 - Single user.
 - Usable one-handed mid-workout: large tap targets, minimal typing during a session.

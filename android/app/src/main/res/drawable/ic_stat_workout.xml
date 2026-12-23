@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome notification icon (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M28,46h44v8h-44z M18,30h6a2,2 0,0 1,2,2v36a2,2 0,0 1,-2,2h-6a2,2 0,0 1,-2,-2v-36a2,2 0,0 1,2,-2z M30,36h4a2,2 0,0 1,2,2v24a2,2 0,0 1,-2,2h-4a2,2 0,0 1,-2,-2v-24a2,2 0,0 1,2,-2z M76,30h6a2,2 0,0 1,2,2v36a2,2 0,0 1,-2,2h-6a2,2 0,0 1,-2,-2v-36a2,2 0,0 1,2,-2z M66,36h4a2,2 0,0 1,2,2v24a2,2 0,0 1,-2,2h-4a2,2 0,0 1,-2,-2v-24a2,2 0,0 1,2,-2z"/>
+</vector>

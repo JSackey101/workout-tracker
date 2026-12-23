@@ -1,0 +1,19 @@
+{
+  "appId": "io.github.jsackey101.workout",
+  "appName": "Workout",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#121212"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_workout",
+      "iconColor": "#c6f432"
+    }
+  }
+}

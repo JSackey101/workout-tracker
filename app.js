@@ -153,6 +153,7 @@ function startSession(planId) {
   state.sessions.push(s);
   state.active = s.id;
   save();
+  if (Native) Native.setup(); // ask for notification permission when it is first needed
   go('#/session');
 }
 
@@ -160,17 +161,25 @@ const pendingCount = s => s.entries.reduce((n, e) => n + e.sets.filter(x => x.st
 const totalSets = s => s.entries.reduce((n, e) => n + e.sets.length, 0);
 const doneCount = s => s.entries.reduce((n, e) => n + e.sets.filter(x => x.status === 'done').length, 0);
 
-function startRest(s, e) {
+function startRest(s, e, from = now()) {
   if (!pendingCount(s)) { s.rest = null; return; }
   const secs = s.entries[e].rest ?? state.settings.defaultRest;
   if (!secs) { s.rest = null; return; }
-  s.rest = { endsAt: now() + secs * 1000, total: secs * 1000 };
+  s.rest = { endsAt: from + secs * 1000, total: secs * 1000 };
 }
 
-function markDone(s, e, si) {
+function markDone(s, e, si, at = now()) {
   s.entries[e].sets[si].status = 'done';
-  s.entries[e].sets[si].doneAt = now();
-  startRest(s, e);
+  s.entries[e].sets[si].doneAt = at;
+  startRest(s, e, at);
+}
+
+function nextUp(s) {
+  for (const e of s.entries) {
+    const i = e.sets.findIndex(x => x.status === 'pending');
+    if (i >= 0) return `Next: ${e.name} · set ${i + 1}`;
+  }
+  return 'Next set';
 }
 
 function finishSession() {
@@ -187,6 +196,60 @@ function finishSession() {
   state.active = null;
   save();
   go('#/history/' + s.id);
+}
+
+/* ---------- native (Android app via Capacitor) ---------- */
+// null in the browser. In the app, timers that end while it is in the
+// background are delivered as scheduled system notifications.
+const Native = (() => {
+  const C = window.Capacitor;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform()) return null;
+  const LN = window.capacitorLocalNotifications?.LocalNotifications;
+  const H = window.capacitorHaptics?.Haptics;
+  const KA = window.capacitorKeepAwake?.KeepAwake;
+  const REST_ID = 1001, TIMED_ID = 1002;
+  let ready = null, exact = false;
+  const setup = () => {
+    if (!ready && LN) ready = (async () => {
+      try {
+        const p = await LN.checkPermissions();
+        if (p.display !== 'granted') await LN.requestPermissions();
+        await LN.createChannel({ id: 'timers', name: 'Workout timers', description: 'Rest and timed-set alerts', importance: 5, visibility: 1, vibration: true });
+        // Only ask for exact alarms if already allowed; otherwise the plugin would open
+        // the settings screen the moment the app is backgrounded. USE_EXACT_ALARM grants it.
+        exact = (await LN.checkExactNotificationSetting()).exact_alarm === 'granted';
+      } catch (e) { console.warn('notifications setup', e); }
+    })();
+    return ready;
+  };
+  let queue = Promise.resolve();
+  const schedule = list => (queue = queue.then(async () => {
+    if (!LN) return;
+    await setup();
+    try {
+      await LN.cancel({ notifications: [{ id: REST_ID }, { id: TIMED_ID }] });
+      const n = list.filter(x => x.at > now() + 500).map(x => ({
+        id: x.id, title: x.title, body: x.body, channelId: 'timers',
+        schedule: { at: new Date(x.at), allowWhileIdle: true }, isExactNotification: exact,
+      }));
+      if (n.length) await LN.schedule({ notifications: n });
+    } catch (e) { console.warn('notifications schedule', e); }
+  }));
+  return {
+    REST_ID, TIMED_ID, setup, schedule,
+    vibrate: () => H?.vibrate({ duration: 700 }).catch(() => {}),
+    keepAwake: on => (on ? KA?.keepAwake() : KA?.allowSleep())?.catch(() => {}),
+  };
+})();
+
+function syncNativeTimers(hidden) {
+  if (!Native) return;
+  const s = activeSession();
+  if (!hidden || !s) { Native.schedule([]); return; }
+  const list = [];
+  if (s.rest) list.push({ id: Native.REST_ID, at: s.rest.endsAt, title: 'Rest over', body: nextUp(s) });
+  if (s.timed) list.push({ id: Native.TIMED_ID, at: s.timed.endsAt, title: `${s.entries[s.timed.e].name} done`, body: 'Timed set complete' });
+  Native.schedule(list);
 }
 
 /* ---------- alerts ---------- */
@@ -214,7 +277,10 @@ function beep() {
 }
 function alertUser() {
   if (state.settings.sound) beep();
-  if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+  if (state.settings.vibrate) {
+    if (Native) Native.vibrate();
+    else if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+  }
   document.body.classList.remove('flash');
   void document.body.offsetWidth;
   document.body.classList.add('flash');
@@ -225,6 +291,7 @@ function alertUser() {
 let wl = null, wantWake = false;
 async function syncWakeLock() {
   wantWake = !!activeSession() && state.settings.keepAwake && document.visibilityState === 'visible';
+  if (Native) { Native.keepAwake(wantWake); return; }
   try {
     if (wantWake && !wl && 'wakeLock' in navigator) {
       wl = await navigator.wakeLock.request('screen');
@@ -234,7 +301,14 @@ async function syncWakeLock() {
     }
   } catch (e) { /* not supported or denied */ }
 }
-document.addEventListener('visibilitychange', () => { syncWakeLock(); tick(); });
+document.addEventListener('visibilitychange', () => {
+  syncWakeLock();
+  tick();
+  syncNativeTimers(document.visibilityState !== 'visible');
+});
+// Capacitor fires these on app background/foreground, possibly before visibility changes.
+document.addEventListener('pause', () => syncNativeTimers(true));
+document.addEventListener('resume', () => { syncNativeTimers(false); tick(); });
 
 let toastT;
 function toast(msg) {
@@ -250,15 +324,18 @@ function tick() {
   if (!s) { restbar.hidden = true; restbar.innerHTML = ''; return; }
   const t = now();
   let changed = false;
+  // Timers that ended >5s ago (app was in background) are settled silently.
   if (s.timed && t >= s.timed.endsAt) {
-    const { e, s: si } = s.timed;
+    const { e, s: si, endsAt } = s.timed;
     s.timed = null;
-    markDone(s, e, si);
-    alertUser();
+    markDone(s, e, si, endsAt);
+    if (t - endsAt < 5000) alertUser();
     changed = true;
-  } else if (s.rest && t >= s.rest.endsAt) {
+  }
+  if (s.rest && t >= s.rest.endsAt) {
+    const late = t - s.rest.endsAt >= 5000;
     s.rest = null;
-    alertUser();
+    if (!late) alertUser();
     changed = true;
   }
   if (changed) { save(); if (route()[0] === 'session') return render(); }
@@ -559,7 +636,9 @@ function vSettings() {
       ${tog('vibrate', 'Vibrate when timer ends')}
       ${tog('keepAwake', 'Keep screen on during workout')}
       <button data-act="testAlert">Test alert</button>
-      <p class="muted small">Timers can only alert while the app is open. Keep the screen on so you don't miss the end of a rest. Vibration doesn't work on iPhone.</p>
+      <p class="muted small">${Native
+        ? 'If you leave the app or lock the phone, a notification tells you when a timer ends.'
+        : "Timers can only alert while the app is open. Keep the screen on so you don't miss the end of a rest. Vibration doesn't work on iPhone."}</p>
     </section>
     <section class="card">
       <h2>Backup</h2>
@@ -787,6 +866,6 @@ async function importFile(file) {
 
 /* ---------- boot ---------- */
 render();
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+if (!Native && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
