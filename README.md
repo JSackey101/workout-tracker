@@ -8,11 +8,11 @@ It works with no signal, needs no account, and keeps your data on your phone.
 
 ### Android
 
-1. On your phone, download **[workout-tracker.apk](https://github.com/JSackey101/workout-tracker/releases/latest/download/workout-tracker.apk)**.
+1. On your phone, open the **[latest release](https://github.com/JSackey101/workout-tracker/releases/latest)** and download **workout-tracker.apk** from the **Assets** list at the bottom.
 2. Open the downloaded file. If Android asks, allow your browser or Files app to install apps. If Play Protect warns that it's an unknown app, tap **Install anyway**.
 3. Open **Workout**. At your first workout, allow notifications. Your timer then counts down in the notification shade and on the lock screen, and the phone buzzes when it ends.
 
-**To update,** download the latest APK from the same link and open it. Your data is kept.
+**To update,** download the APK from the [latest release](https://github.com/JSackey101/workout-tracker/releases/latest) again and open it. The release page lists what's new. Your data is kept.
 
 ### iPhone, or any other phone
 
