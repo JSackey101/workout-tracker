@@ -20,7 +20,7 @@ It works with no signal, needs no account, and keeps your data on your phone.
 2. iPhone: tap **Share → Add to Home Screen**. Android Chrome: tap **⋮ → Install app**.
 3. Open it once while you're online. After that it works offline.
 
-The browser version can only sound the rest timer while the app is on screen, so it keeps your screen on during a workout. iPhones don't support vibration here.
+The browser version has no notifications. It can only alert you while the app is on screen, so it keeps your screen on during a workout. iPhones don't support vibration here either.
 
 ## Using it
 
@@ -28,16 +28,18 @@ The browser version can only sound the rest timer while the app is on screen, so
 1. Go to **Plans → Plan A → Add exercise**.
 2. Enter the name, sets × reps, starting weight, rest time, and machine settings such as *seat 4, pin 7*. For planks, treadmill and the like, choose **Timed** and enter a time such as `60`, `1:30` or `20m`.
 3. If an exercise is in both plans, add it to the second plan by choosing it from **Use an exercise from another plan**. The two plans then share its weight history and settings.
-4. Optionally, set a **weekly target** for the plan, e.g. 2.
+4. Optionally, set a **weekly target** for the plan, e.g. 2. Home then shows your progress, like **1 / 2**.
+
+To change an exercise later, tap it in the plan. The arrows reorder exercises and ✕ removes one; its history is kept.
 
 **At the gym**
 1. On **Home**, tap **Start Plan A**. The plan you're due next is highlighted.
 2. Each set starts with the weight and reps from last time. Change them if needed. A new weight on set 1 carries through to the later sets.
-3. Tap **✓** when a set is done. The rest timer opens full screen, showing what's next. You can **pause** it, add or take off 15 seconds, or skip it. Tap **⌄ Workout** to shrink it to a bar at the bottom. Tap the bar to open it again.
+3. Tap **✓** when a set is done, or **skip** for a set you're not doing. The rest timer opens full screen, showing what's next. You can **pause** it, add or take off 15 seconds, or skip it. Tap **⌄ Workout** to shrink it to a bar at the bottom. Tap the bar to open it again.
 4. For a timed exercise, tap **▶**. You get the same full-screen countdown, and **Done** stops it early and logs the time you actually did.
-5. Doing something that isn't in the plan, like a quick treadmill run? Tap **+ Add exercise** at the bottom. It's logged in this workout only. Tick **Also add to Plan A** if you want it in the plan from now on.
+5. Doing something that isn't in the plan, like a quick treadmill run? Tap **+ Add exercise** at the bottom. It's logged in this workout only. Tick **Also add to Plan A** if you want it in the plan from now on. Added one by mistake? Tap its ✕ (available until you've done a set).
 6. Your machine settings show on every exercise. Tap them to edit.
-7. Tap **Finish** when you're done.
+7. Tap **Finish** when you're done. Any sets you didn't tick are logged as skipped.
 
 **Not following a plan today?** On Home, tap **Freestyle workout** and add exercises as you go. Freestyle workouts are counted separately, so they don't affect your Plan A or B totals.
 
@@ -45,7 +47,7 @@ The browser version can only sound the rest timer while the app is on screen, so
 
 **Tracking.** **Home** shows how many times you've done each plan this week (Monday to Sunday), plus any freestyle workouts. **History** shows past weeks and every workout's weights and reps.
 
-**Settings.** Change the weight unit, default rest, sounds and vibration, and the app's accent colour.
+**Settings.** Change the weight unit, default rest time, beep and vibration, full-screen timer, keeping the screen on during workouts, and the app's accent colour.
 
 ## Your data
 
@@ -91,7 +93,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 ```
 
 - `npm run apk` builds a debug APK, which goes to `android/app/build/outputs/apk/debug/`.
-- `npm run release` builds a signed release APK and publishes it as GitHub release `v<version>`. Bump `version` in `package.json` first; it also sets the Android version code. The working tree must be clean.
+- `npm run release` builds a signed release APK and publishes it as GitHub release `v<version>`. Bump `version` in `package.json` first; it also sets the Android version code. The working tree must be clean. Set `RELEASE_NOTES="..."` to write the release notes (Markdown); otherwise a short install note is used.
 
 Edit the web files at the repo root only, never `www/` or `android/app/src/main/assets/`.
 
