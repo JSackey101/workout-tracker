@@ -1,6 +1,6 @@
 # Workout Tracker
 
-A simple gym companion for running your workout plans. Tick off each set as you go, and a rest timer starts. It remembers your weights and machine settings from last time and counts how many times you've done each plan this week.
+A simple gym companion for running your workout plans. Tick off each set as you go, and a big rest timer takes over the screen. It remembers your weights and machine settings from last time and counts how many times you've done each plan this week.
 
 It works with no signal, needs no account, and keeps your data on your phone.
 
@@ -10,7 +10,7 @@ It works with no signal, needs no account, and keeps your data on your phone.
 
 1. On your phone, download **[workout-tracker.apk](https://github.com/JSackey101/workout-tracker/releases/latest/download/workout-tracker.apk)**.
 2. Open the downloaded file. If Android asks, allow your browser or Files app to install apps. If Play Protect warns that it's an unknown app, tap **Install anyway**.
-3. Open **Workout**. At your first workout, allow notifications. That's how the rest timer reaches you when your phone is locked.
+3. Open **Workout**. At your first workout, allow notifications. Your timer then counts down in the notification shade and on the lock screen, and the phone buzzes when it ends.
 
 **To update,** download the latest APK from the same link and open it. Your data is kept.
 
@@ -26,18 +26,24 @@ The browser version can only sound the rest timer while the app is on screen, so
 
 **Set up your plans (once)**
 1. Go to **Plans → Plan A → Add exercise**.
-2. Enter the name, sets × reps (or choose **Timed** for things like planks), starting weight, rest time, and machine settings such as *seat 4, pin 7*.
+2. Enter the name, sets × reps, starting weight, rest time, and machine settings such as *seat 4, pin 7*. For planks, treadmill and the like, choose **Timed** and enter a time such as `60`, `1:30` or `20m`.
 3. If an exercise is in both plans, add it to the second plan by choosing it from **Use an exercise from another plan**. The two plans then share its weight history and settings.
 4. Optionally, set a **weekly target** for the plan, e.g. 2.
 
 **At the gym**
 1. On **Home**, tap **Start Plan A**. The plan you're due next is highlighted.
 2. Each set starts with the weight and reps from last time. Change them if needed. A new weight on set 1 carries through to the later sets.
-3. Tap **✓** when a set is done. The rest timer starts, and **+15s** or **Skip** adjust it. Tap **skip** for a set you're not doing.
-4. Your machine settings show on every exercise. Tap them to edit.
-5. Tap **Finish** when you're done.
+3. Tap **✓** when a set is done. The rest timer opens full screen, showing what's next. You can **pause** it, add or take off 15 seconds, or skip it. Tap **⌄ Workout** to shrink it to a bar at the bottom. Tap the bar to open it again.
+4. For a timed exercise, tap **▶**. You get the same full-screen countdown, and **Done** stops it early and logs the time you actually did.
+5. Doing something that isn't in the plan, like a quick treadmill run? Tap **+ Add exercise** at the bottom. It's logged in this workout only. Tick **Also add to Plan A** if you want it in the plan from now on.
+6. Your machine settings show on every exercise. Tap them to edit.
+7. Tap **Finish** when you're done.
 
-**Tracking.** **Home** shows how many times you've done each plan this week (Monday to Sunday). **History** shows past weeks and every workout's weights and reps.
+**Not following a plan today?** On Home, tap **Freestyle workout** and add exercises as you go. Freestyle workouts are counted separately, so they don't affect your Plan A or B totals.
+
+**Timer alerts.** When a timer ends, the phone beeps, vibrates and flashes the screen. On Android you also get a notification, even with the phone locked. If you'd rather keep the timer as a small bar, turn off **Settings → Open timer full screen**.
+
+**Tracking.** **Home** shows how many times you've done each plan this week (Monday to Sunday), plus any freestyle workouts. **History** shows past weeks and every workout's weights and reps.
 
 **Settings.** Change the weight unit, default rest, sounds and vibration, and the app's accent colour.
 
@@ -61,6 +67,7 @@ Plain HTML/CSS/JS at the repo root, with no framework and no build step. This is
 | `android/`, `capacitor.config.json` | Capacitor Android project |
 | `scripts/build-www.mjs` | Copies the web files and plugin bundles into `www/` (generated) for Capacitor |
 | `scripts/release.sh` | Builds a signed APK and publishes a GitHub release |
+| `android/app/src/main/java/.../TimerNotificationPlugin.java` | Small native plugin for the live countdown notification |
 | `tests/e2e.mjs` | Headless Chrome end-to-end tests, including the native layer with mocked plugins |
 | `_bmad-output/specs/` | Product spec (BMAD) |
 

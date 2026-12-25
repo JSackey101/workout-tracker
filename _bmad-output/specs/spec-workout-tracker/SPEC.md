@@ -41,7 +41,7 @@ Vision + pain: one person alternates between two gym plans (A and B) and needs o
   - **success:** After finishing A twice and B once in a Mon–Sun week, home screen shows A: 2, B: 1; counts reset to 0 the following Monday while history keeps prior weeks.
 
 - **CAP-9**
-  - **intent:** An exercise can be timed (target duration instead of reps) and counts down in the checklist.
+  - **intent:** An exercise can be timed (target duration instead of reps, from seconds up to long cardio like `20m`) and counts down.
   - **success:** A 60 s plank item shows a start button; countdown signals at zero and marks the set done; actual seconds are logged.
 - **CAP-10**
   - **intent:** User can optionally set a weekly target per plan and see progress against it.
@@ -52,6 +52,18 @@ Vision + pain: one person alternates between two gym plans (A and B) and needs o
 - **CAP-12**
   - **intent:** User can choose the app's accent colour from presets or a custom colour, with a default to reset to.
   - **success:** Picking a preset or custom colour recolours buttons, progress and timers immediately and persists across reloads; text on accent stays legible; "Lime" restores the default.
+- **CAP-13**
+  - **intent:** The rest timer and timed sets run on a full-screen timer page with a large countdown, what's up next, pause, ±15 s and skip/done; it can be minimised to a bar.
+  - **success:** Ticking a set opens the timer page; pausing freezes the countdown; +15 s extends it; at zero it alerts and returns to the workout; turning the setting off keeps the small bar only.
+- **CAP-14**
+  - **intent:** On Android, a running timer shows as a live countdown notification, and its end alerts by notification and vibration whether the app is open, backgrounded or the phone is locked.
+  - **success:** Starting a rest shows a counting-down notification on the lock screen; at zero a "Rest over" notification arrives on time with vibration; pausing or skipping clears the pending alert.
+- **CAP-15**
+  - **intent:** User can add a one-off exercise to a workout in progress without changing the plan, optionally adding it to the plan.
+  - **success:** An added exercise appears marked "extra", is logged in that workout's history, starts from its last weights, and the plan is unchanged unless "also add to plan" was ticked.
+- **CAP-16**
+  - **intent:** User can run a freestyle workout not based on any plan.
+  - **success:** A freestyle workout starts empty, exercises are added as you go, and it is counted as Freestyle without changing Plan A/B counts.
 
 ## Constraints
 

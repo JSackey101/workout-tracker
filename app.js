@@ -30,6 +30,21 @@ function fmtDur(ms) {
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
+/* Durations: "45", "1:30", "20:00", "1:00:00", "20m", "90s", "1h" -> seconds. */
+function parseDur(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return null;
+  if (t.includes(':')) {
+    const parts = t.split(':').map(Number);
+    return parts.some(n => !Number.isFinite(n)) ? null : Math.round(parts.reduce((a, n) => a * 60 + n, 0));
+  }
+  const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?|s|secs?|seconds?)?$/);
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(',', '.')), u = (m[2] || 's')[0];
+  return Math.round(n * (u === 'h' ? 3600 : u === 'm' ? 60 : 1));
+}
+const fmtSecs = sec => (sec == null ? '—' : sec < 60 ? `${sec}s` : fmtDur(sec * 1000));
+const durInput = sec => (sec == null ? '' : sec < 60 ? String(sec) : fmtDur(sec * 1000));
 const fmtDate = ts => new Date(ts).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtShort = ts => new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const fmtTime = ts => new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -69,7 +84,7 @@ function defaultState() {
       { id: uid(), name: 'Plan B', target: null, items: [] },
     ],
     sessions: [],
-    settings: { unit: 'kg', accent: null, defaultRest: 90, sound: true, vibrate: true, keepAwake: true, lastExport: null },
+    settings: { unit: 'kg', accent: null, defaultRest: 90, sound: true, vibrate: true, keepAwake: true, timerPage: true, lastExport: null },
     active: null,
   };
 }
@@ -105,7 +120,7 @@ const unit = () => state.settings.unit;
 function weekCounts(ws) {
   const we = addDays(ws, 7), c = {};
   for (const s of state.sessions) {
-    if (s.status === 'finished' && s.startedAt >= ws && s.startedAt < we) c[s.planId] = (c[s.planId] || 0) + 1;
+    if (s.status === 'finished' && s.startedAt >= ws && s.startedAt < we) { const k = s.planId || 'free'; c[k] = (c[k] || 0) + 1; }
   }
   return c;
 }
@@ -124,37 +139,49 @@ function lastDone(exId) {
 function usedIn(exId) { return state.plans.filter(p => p.items.some(i => i.exerciseId === exId)); }
 
 /* ---------- session logic ---------- */
-function startSession(planId) {
-  if (activeSession()) return go('#/session');
-  const p = plan(planId);
-  if (!p || !p.items.length) return;
-  const s = {
-    id: uid(), planId: p.id, planName: p.name,
-    startedAt: now(), endedAt: null, status: 'active', rest: null, timed: null,
-    entries: p.items.filter(it => state.exercises[it.exerciseId]).map(it => {
-      const ex = state.exercises[it.exerciseId];
-      const prev = lastDone(ex.id);
-      const timed = ex.type === 'timed';
+// A session entry; prefilled from the last time this exercise was done (any plan).
+function makeEntry(ex, it, extra = false) {
+  const prev = lastDone(ex.id);
+  const timed = ex.type === 'timed';
+  return {
+    exerciseId: ex.id, name: ex.name, type: ex.type, rest: ex.rest,
+    target: timed ? it.seconds : it.reps,
+    ...(extra ? { extra: true } : {}),
+    sets: Array.from({ length: it.sets }, (_, i) => {
+      const pr = prev ? prev.sets[Math.min(i, prev.sets.length - 1)] : null;
       return {
-        exerciseId: ex.id, name: ex.name, type: ex.type, rest: ex.rest,
-        target: timed ? it.seconds : it.reps,
-        sets: Array.from({ length: it.sets }, (_, i) => {
-          const pr = prev ? prev.sets[Math.min(i, prev.sets.length - 1)] : null;
-          return {
-            weight: pr && pr.weight != null ? pr.weight : (it.weight ?? null),
-            reps: timed ? null : (pr && pr.reps != null ? pr.reps : it.reps),
-            seconds: timed ? it.seconds : null,
-            status: 'pending',
-          };
-        }),
+        weight: pr && pr.weight != null ? pr.weight : (it.weight ?? null),
+        reps: timed ? null : (pr && pr.reps != null ? pr.reps : it.reps),
+        seconds: timed ? it.seconds : null,
+        status: 'pending',
       };
     }),
   };
+}
+
+function beginSession(s) {
   state.sessions.push(s);
   state.active = s.id;
   save();
   if (Native) Native.setup(); // ask for notification permission when it is first needed
   go('#/session');
+}
+const newSession = (planId, planName, entries) => ({
+  id: uid(), planId, planName, startedAt: now(), endedAt: null, status: 'active', rest: null, timed: null, entries,
+});
+
+function startSession(planId) {
+  if (activeSession()) return go('#/session');
+  const p = plan(planId);
+  if (!p || !p.items.length) return;
+  beginSession(newSession(p.id, p.name,
+    p.items.filter(it => state.exercises[it.exerciseId]).map(it => makeEntry(state.exercises[it.exerciseId], it))));
+}
+
+// A workout not based on a plan; counted separately as "Freestyle".
+function startFreestyle() {
+  if (activeSession()) return go('#/session');
+  beginSession(newSession(null, 'Freestyle', []));
 }
 
 const pendingCount = s => s.entries.reduce((n, e) => n + e.sets.filter(x => x.status === 'pending').length, 0);
@@ -174,6 +201,27 @@ function markDone(s, e, si, at = now()) {
   startRest(s, e, at);
 }
 
+/* ---------- timers ---------- */
+// rest: { endsAt, total } · timed: { e, s, endsAt, total }; paused adds { paused, remaining }.
+const curTimer = s => (s && (s.timed || s.rest)) || null;
+const timeLeft = tm => (tm.paused ? tm.remaining : tm.endsAt - now());
+const timerFrac = tm => Math.max(0, Math.min(1, timeLeft(tm) / (tm.total || 1)));
+function timerLabel(s) {
+  if (!s.timed) return 'Rest';
+  const e = s.entries[s.timed.e];
+  return `${e.name} · set ${s.timed.s + 1} of ${e.sets.length}`;
+}
+function nextDetail(s, skip) {
+  for (const [ei, e] of s.entries.entries()) {
+    const i = e.sets.findIndex((x, si) => x.status === 'pending' && !(skip && skip.e === ei && skip.s === si));
+    if (i < 0) continue;
+    const x = e.sets[i];
+    const what = e.type === 'timed' ? fmtSecs(x.seconds) : `${x.reps ?? '—'} reps`;
+    return `${e.name} · set ${i + 1} — ${x.weight != null ? `${fmtW(x.weight)} ${unit()} × ` : ''}${what}`;
+  }
+  return 'All sets done — finish when ready';
+}
+
 function nextUp(s) {
   for (const e of s.entries) {
     const i = e.sets.findIndex(x => x.status === 'pending');
@@ -185,6 +233,10 @@ function nextUp(s) {
 function finishSession() {
   const s = activeSession();
   if (!s) return;
+  if (!totalSets(s)) {
+    if (confirm('Nothing logged yet. Discard this workout?')) discardSession(s);
+    return;
+  }
   const p = pendingCount(s);
   const msg = p ? `${p} set${p > 1 ? 's' : ''} not done — they'll be logged as skipped. Finish workout?` : 'Finish workout?';
   if (!confirm(msg)) return;
@@ -198,6 +250,12 @@ function finishSession() {
   go('#/history/' + s.id);
 }
 
+function discardSession(s) {
+  state.sessions = state.sessions.filter(x => x.id !== s.id);
+  state.active = null;
+  save(); go('#/home');
+}
+
 /* ---------- native (Android app via Capacitor) ---------- */
 // null in the browser. In the app, timers that end while it is in the
 // background are delivered as scheduled system notifications.
@@ -207,6 +265,8 @@ const Native = (() => {
   const LN = window.capacitorLocalNotifications?.LocalNotifications;
   const H = window.capacitorHaptics?.Haptics;
   const KA = window.capacitorKeepAwake?.KeepAwake;
+  // Our own plugin (android/.../TimerNotificationPlugin.java): ongoing countdown notification.
+  const TN = C.registerPlugin ? C.registerPlugin('TimerNotification') : null;
   const REST_ID = 1001, TIMED_ID = 1002;
   let ready = null, exact = false;
   const setup = () => {
@@ -235,21 +295,46 @@ const Native = (() => {
       if (n.length) await LN.schedule({ notifications: n });
     } catch (e) { console.warn('notifications schedule', e); }
   }));
+  const live = o => (queue = queue.then(async () => {
+    if (!TN) return;
+    await setup();
+    try { await (o ? TN.show(o) : TN.hide()); } catch (e) { console.warn('live timer', e); }
+  }));
   return {
-    REST_ID, TIMED_ID, setup, schedule,
-    vibrate: () => H?.vibrate({ duration: 700 }).catch(() => {}),
+    REST_ID, TIMED_ID, setup, schedule, live,
+    vibrate: () => H?.vibrate({ duration: 1000 }).catch(() => {}),
     keepAwake: on => (on ? KA?.keepAwake() : KA?.allowSleep())?.catch(() => {}),
   };
 })();
 
-function syncNativeTimers(hidden) {
+// Mirrors the running timer into Android: a live countdown notification plus an exact
+// alert notification at the end, whether the app is open, backgrounded or the phone locked.
+let nativeKey = '';
+function syncNativeTimers() {
   if (!Native) return;
-  const s = activeSession();
-  if (!hidden || !s) { Native.schedule([]); return; }
-  const list = [];
-  if (s.rest) list.push({ id: Native.REST_ID, at: s.rest.endsAt, title: 'Rest over', body: nextUp(s) });
-  if (s.timed) list.push({ id: Native.TIMED_ID, at: s.timed.endsAt, title: `${s.entries[s.timed.e].name} done`, body: 'Timed set complete' });
-  Native.schedule(list);
+  const s = activeSession(), tm = curTimer(s);
+  const key = tm ? `${s.timed ? `t${s.timed.e}.${s.timed.s}` : 'r'}|${tm.paused ? `p${tm.remaining}` : tm.endsAt}` : '';
+  if (key === nativeKey) return;
+  nativeKey = key;
+  if (!tm) { Native.schedule([]); Native.live(null); return; }
+  const title = timerLabel(s);
+  if (tm.paused) {
+    Native.schedule([]);
+    Native.live({ title, body: `Paused · ${fmtDur(tm.remaining + 999)} left`, paused: true });
+    return;
+  }
+  const alerts = [];
+  if (s.timed) {
+    const e = s.entries[s.timed.e];
+    alerts.push({ id: Native.TIMED_ID, at: tm.endsAt, title: `${e.name} done`, body: 'Set complete — rest starts now' });
+    // The follow-on rest, so it also alerts if the app stays in the background.
+    const rest = e.rest ?? state.settings.defaultRest;
+    if (rest && pendingCount(s) > 1) alerts.push({ id: Native.REST_ID, at: tm.endsAt + rest * 1000, title: 'Rest over', body: nextDetail(s, s.timed) });
+  } else {
+    alerts.push({ id: Native.REST_ID, at: tm.endsAt, title: 'Rest over', body: nextDetail(s) });
+  }
+  Native.schedule(alerts);
+  Native.live({ title, body: s.timed ? `After this: ${nextDetail(s, s.timed)}` : `Up next: ${nextDetail(s)}`, endsAt: tm.endsAt });
 }
 
 /* ---------- alerts ---------- */
@@ -301,14 +386,8 @@ async function syncWakeLock() {
     }
   } catch (e) { /* not supported or denied */ }
 }
-document.addEventListener('visibilitychange', () => {
-  syncWakeLock();
-  tick();
-  syncNativeTimers(document.visibilityState !== 'visible');
-});
-// Capacitor fires these on app background/foreground, possibly before visibility changes.
-document.addEventListener('pause', () => syncNativeTimers(true));
-document.addEventListener('resume', () => { syncNativeTimers(false); tick(); });
+document.addEventListener('visibilitychange', () => { syncWakeLock(); tick(); });
+document.addEventListener('resume', () => tick()); // Capacitor app foregrounded
 
 let toastT;
 function toast(msg) {
@@ -318,48 +397,90 @@ function toast(msg) {
   toastT = setTimeout(() => { toastEl.hidden = true; }, 2500);
 }
 
-/* ---------- timers (timestamp-based) ---------- */
+/* ---------- timer loop (timestamp-based) ---------- */
+const RING = 2 * Math.PI * 45;
+function clearBar() { restbar.hidden = true; restbar.innerHTML = ''; delete restbar.dataset.k; }
 function tick() {
   const s = activeSession();
-  if (!s) { restbar.hidden = true; restbar.innerHTML = ''; return; }
+  if (!s) { clearBar(); syncNativeTimers(); return; }
   const t = now();
   let changed = false;
   // Timers that ended >5s ago (app was in background) are settled silently.
-  if (s.timed && t >= s.timed.endsAt) {
-    const { e, s: si, endsAt } = s.timed;
+  if (s.timed && !s.timed.paused && t >= s.timed.endsAt) {
+    const { e, s: si, endsAt, total } = s.timed;
     s.timed = null;
+    if (total) s.entries[e].sets[si].seconds = Math.round(total / 1000);
     markDone(s, e, si, endsAt);
     if (t - endsAt < 5000) alertUser();
     changed = true;
   }
-  if (s.rest && t >= s.rest.endsAt) {
+  if (s.rest && !s.rest.paused && t >= s.rest.endsAt) {
     const late = t - s.rest.endsAt >= 5000;
     s.rest = null;
     if (!late) alertUser();
     changed = true;
   }
-  if (changed) { save(); if (route()[0] === 'session') return render(); }
+  if (changed) {
+    save();
+    // Ended naturally: drop the live countdown but leave the delivered alert notification.
+    if (Native && !curTimer(s)) { nativeKey = ''; Native.live(null); }
+    const r = route()[0];
+    if (r === 'timer' && !curTimer(s)) return closeTimer();
+    if (r === 'session' || r === 'timer') return render();
+  }
 
   document.querySelectorAll('.js-sw').forEach(el => { el.textContent = fmtDur(t - s.startedAt); });
+  const tm = curTimer(s);
   const cd = document.getElementById('timed-left');
-  if (cd && s.timed) cd.textContent = fmtDur(s.timed.endsAt - t + 999);
+  if (cd && s.timed) cd.textContent = fmtDur(timeLeft(s.timed) + 999);
+  const tp = document.getElementById('tp-time');
+  if (tp && tm) {
+    tp.textContent = fmtDur(timeLeft(tm) + 999);
+    document.getElementById('tp-ring').style.strokeDashoffset = RING * (1 - timerFrac(tm));
+  }
+  syncNativeTimers();
 
-  if (!s.rest) { restbar.hidden = true; restbar.innerHTML = ''; return; }
-  if (!restbar.firstChild) {
-    restbar.innerHTML = `<div class="rest-fill"></div><span class="muted">Rest</span><strong id="rest-left"></strong>
-      <button data-act="restAdd">+15s</button><button data-act="restSkip">Skip</button>`;
+  if (!tm || route()[0] === 'timer') { clearBar(); return; }
+  const label = s.timed ? esc(s.entries[s.timed.e].name) : 'Rest';
+  const k = `${label}|${!!tm.paused}|${!!s.timed}`;
+  if (restbar.dataset.k !== k) {
+    restbar.dataset.k = k;
+    restbar.innerHTML = `<div class="rest-fill"></div>
+      <button class="rest-open" data-act="timerOpen" aria-label="Open timer"><span class="muted">${label}${tm.paused ? ' · paused' : ''}</span><strong id="rest-left"></strong></button>
+      <button data-act="timerAdd">+15s</button><button data-act="${s.timed ? 'timerDone' : 'timerSkip'}">${s.timed ? 'Done' : 'Skip'}</button>`;
   }
   restbar.hidden = false;
-  const left = s.rest.endsAt - t;
-  restbar.querySelector('#rest-left').textContent = fmtDur(left + 999);
-  restbar.querySelector('.rest-fill').style.transform = `scaleX(${Math.max(0, Math.min(1, left / s.rest.total))})`;
+  restbar.querySelector('#rest-left').textContent = fmtDur(timeLeft(tm) + 999);
+  restbar.querySelector('.rest-fill').style.transform = `scaleX(${timerFrac(tm)})`;
 }
 setInterval(tick, 250);
 
 /* ---------- routing ---------- */
 const route = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/');
-function go(h) { if (location.hash === h) render(); else location.hash = h; }
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+function go(h, replace) {
+  if (location.hash === h) return render();
+  if (replace) { history.replaceState(null, '', h); render(); window.scrollTo(0, 0); }
+  else location.hash = h;
+}
+let timerPushed = false, extraPushed = false, scrollToEnd = false;
+window.addEventListener('hashchange', () => {
+  if (route()[0] !== 'timer') timerPushed = false;
+  render();
+  window.scrollTo(0, scrollToEnd ? document.body.scrollHeight : 0);
+  scrollToEnd = false;
+});
+// The timer page sits "on top of" the workout: opening pushes it, closing goes back.
+function openTimer(force) {
+  if (!force && !state.settings.timerPage) return render();
+  if (route()[0] === 'timer') return render();
+  timerPushed = route()[0] === 'session';
+  location.hash = '#/timer';
+}
+function closeTimer() {
+  if (route()[0] !== 'timer') return render();
+  if (timerPushed) { timerPushed = false; history.back(); }
+  else go('#/session', true);
+}
 
 function render() {
   const [r, a, b] = route();
@@ -369,18 +490,20 @@ function render() {
     case 'plan': html = vPlan(a); break;
     case 'item': html = vItem(a, b); break;
     case 'session': html = vSession(); break;
+    case 'timer': html = vTimer(); break;
     case 'history': html = a ? vSessionDetail(a) : vHistory(); break;
     case 'settings': html = vSettings(); break;
     default: html = vHome();
   }
   applyAccent();
+  document.body.classList.toggle('timer-mode', r === 'timer');
   view.innerHTML = html;
-  renderNav(r);
+  renderNav(r, a);
   tick();
   syncWakeLock();
 }
 
-function renderNav(r) {
+function renderNav(r, a) {
   const s = activeSession();
   const tabs = [
     ['home', '⌂', 'Home'],
@@ -389,7 +512,7 @@ function renderNav(r) {
     ['history', '◷', 'History'],
     ['settings', '⚙', 'Settings'],
   ];
-  const cur = r === 'plan' || r === 'item' ? 'plans' : r;
+  const cur = r === 'timer' || (r === 'item' && a === 'session') ? 'session' : r === 'plan' || r === 'item' ? 'plans' : r;
   nav.innerHTML = tabs.map(([k, i, l]) =>
     `<a href="#/${k}" class="${cur === k ? 'on' : ''} ${k === 'session' ? 'live' : ''}">
        <span class="i">${i}</span>${k === 'session' ? `<span class="js-sw">${l}</span>` : l}</a>`).join('');
@@ -407,7 +530,7 @@ function weekCard() {
       <strong class="${p.target && n >= p.target ? 'hit' : ''}">${n}${p.target ? `<span class="muted small"> / ${p.target}</span>` : ''}</strong>
       ${p.target ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     </div>`;
-  }).join('');
+  }).join('') + (c.free ? `<div class="plan-count"><span>Freestyle</span><strong>${c.free}</strong></div>` : '');
   return `<section class="card">
     <div class="row spread"><h2>This week</h2><span class="muted small">${fmtShort(ws)} – ${fmtShort(addDays(ws, 6))}</span></div>
     ${rows}
@@ -417,10 +540,11 @@ function weekCard() {
 function vHome() {
   const s = activeSession();
   const last = finished()[0];
+  const lastPlan = finished().find(x => x.planId);
   const ready = state.plans.filter(p => p.items.length);
   let next = ready[0];
-  if (last && ready.length > 1) {
-    const idx = ready.findIndex(p => p.id === last.planId);
+  if (lastPlan && ready.length > 1) {
+    const idx = ready.findIndex(p => p.id === lastPlan.planId);
     if (idx >= 0) next = ready[(idx + 1) % ready.length];
   }
   const backupDue = state.sessions.length && (!state.settings.lastExport || now() - state.settings.lastExport > 14 * 864e5);
@@ -437,7 +561,7 @@ function vHome() {
            Start ${esc(p.name)} <span class="small" style="opacity:.75">· ${p.items.length} exercises</span>
          </button>`
       : `<a class="card link" href="#/plan/${p.id}"><strong>${esc(p.name)}</strong> has no exercises yet — <span style="color:var(--accent)">add some</span></a>`
-    ).join('');
+    ).join('') + `<button class="big subtle" data-act="freestyle" style="margin:6px 0">Freestyle workout <span class="small" style="opacity:.75">· not from a plan</span></button>`;
   }
   return `<h1>Workout</h1>
     ${body}
@@ -447,7 +571,7 @@ function vHome() {
 }
 
 function itemSummary(it, ex) {
-  const reps = ex.type === 'timed' ? `${it.seconds}s` : `${it.reps}`;
+  const reps = ex.type === 'timed' ? fmtSecs(it.seconds) : `${it.reps}`;
   const w = it.weight != null ? ` @ ${fmtW(it.weight)} ${unit()}` : '';
   return `${it.sets} × ${reps}${w}`;
 }
@@ -489,43 +613,49 @@ function vPlan(id) {
     <p style="margin-top:32px"><button class="danger" data-act="deletePlan" data-plan="${p.id}">Delete plan</button></p>`;
 }
 
+// Exercise form. planId 'session' = add a one-off exercise to the workout in progress.
 function vItem(planId, itemId) {
-  const p = plan(planId);
-  if (!p) return `<p>Plan not found.</p>`;
-  const it = itemId === 'new' ? null : p.items.find(i => i.id === itemId);
+  const sessionMode = planId === 'session';
+  const s = sessionMode ? activeSession() : null;
+  if (sessionMode && !s) return `<p>No workout in progress. <a href="#/home">Home</a></p>`;
+  const p = sessionMode ? plan(s.planId) : plan(planId);
+  if (!sessionMode && !p) return `<p>Plan not found.</p>`;
+  const it = sessionMode || itemId === 'new' ? null : p.items.find(i => i.id === itemId);
   const ex = it ? state.exercises[it.exerciseId] : null;
   const type = ex?.type || 'reps';
   const shared = ex ? usedIn(ex.id).filter(x => x.id !== p.id) : [];
   const existing = Object.values(state.exercises).sort((a, b) => a.name.localeCompare(b.name));
-  return `<p><a href="#/plan/${p.id}">‹ ${esc(p.name)}</a></p>
-    <h1>${it ? 'Edit exercise' : 'Add exercise'}</h1>
-    <form id="itemform" data-type="${type}" data-plan="${p.id}" data-item="${it ? it.id : ''}" onsubmit="return false">
-      ${!it && existing.length ? `<label class="field"><span>Use an exercise from another plan</span>
+  return `<p><a href="${sessionMode ? '#/session' : `#/plan/${p.id}`}">‹ ${sessionMode ? 'Workout' : esc(p.name)}</a></p>
+    <h1>${sessionMode ? 'Add to this workout' : it ? 'Edit exercise' : 'Add exercise'}</h1>
+    ${sessionMode ? `<p class="muted small">A one-off: logged in this workout${p ? `, without changing ${esc(p.name)}` : ''}.</p>` : ''}
+    <form id="itemform" data-type="${type}" data-plan="${sessionMode ? 'session' : p.id}" data-item="${it ? it.id : ''}" onsubmit="return false">
+      ${!it && existing.length ? `<label class="field"><span>${sessionMode ? "Pick one you've done before" : 'Use an exercise from another plan'}</span>
         <select id="exsel"><option value="">+ New exercise</option>
           ${existing.map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select></label>` : ''}
-      <label class="field"><span>Name</span><input id="f-name" required value="${esc(ex?.name)}" placeholder="e.g. Leg press"></label>
+      <label class="field"><span>Name</span><input id="f-name" required value="${esc(ex?.name)}" placeholder="${sessionMode ? 'e.g. Treadmill' : 'e.g. Leg press'}"></label>
       <div class="seg">
         <label><input type="radio" name="type" value="reps" ${type === 'reps' ? 'checked' : ''}><span>Sets × reps</span></label>
         <label><input type="radio" name="type" value="timed" ${type === 'timed' ? 'checked' : ''}><span>Timed</span></label>
       </div>
       <div class="grid2">
-        <label class="field"><span>Sets</span><input id="f-sets" inputmode="numeric" value="${it?.sets ?? 3}"></label>
+        <label class="field"><span>Sets</span><input id="f-sets" inputmode="numeric" value="${it?.sets ?? (sessionMode ? 1 : 3)}"></label>
         <label class="field only-reps"><span>Target reps</span><input id="f-reps" inputmode="numeric" value="${it?.reps ?? 10}"></label>
-        <label class="field only-timed"><span>Seconds per set</span><input id="f-secs" inputmode="numeric" value="${it?.seconds ?? 60}"></label>
-        <label class="field"><span>Starting weight (${unit()})</span><input id="f-weight" inputmode="decimal" placeholder="optional" value="${it?.weight ?? ''}"></label>
+        <label class="field only-timed"><span>Time per set</span><input id="f-secs" placeholder="60, 1:30, 20m" value="${it?.seconds != null ? durInput(it.seconds) : '60'}"></label>
+        <label class="field"><span>${sessionMode ? 'Weight' : 'Starting weight'} (${unit()})</span><input id="f-weight" inputmode="decimal" placeholder="optional" value="${it?.weight ?? ''}"></label>
         <label class="field"><span>Rest after set (s)</span><input id="f-rest" inputmode="numeric" value="${ex?.rest ?? state.settings.defaultRest}"></label>
       </div>
       <label class="field"><span>Machine settings & notes</span>
         <textarea id="f-notes" placeholder="Seat 4, back pad 2, pin at 7, neutral grip…">${esc(ex?.notes)}</textarea></label>
-      <p class="muted small">After your first session, each set starts from the weight you last logged.${shared.length ? ` <br>Shared with ${shared.map(x => esc(x.name)).join(', ')} — name, settings and weight history are shared.` : ''}</p>
-      <button class="primary big" data-act="saveItem">Save</button>
+      ${sessionMode && p ? `<label class="toggle"><span>Also add to ${esc(p.name)} for next time</span><input type="checkbox" id="f-addplan"></label>` : ''}
+      <p class="muted small">${sessionMode ? 'Picking one you\'ve done before starts from your last weights.' : 'After your first session, each set starts from the weight you last logged.'}${shared.length ? ` <br>Shared with ${shared.map(x => esc(x.name)).join(', ')} — name, settings and weight history are shared.` : ''}</p>
+      <button class="primary big" data-act="saveItem">${sessionMode ? 'Add to workout' : 'Save'}</button>
     </form>`;
 }
 
 function lastLine(exId) {
   const l = lastDone(exId);
   if (!l) return '';
-  const parts = l.sets.map(x => x.seconds != null ? `${x.weight != null ? fmtW(x.weight) + '×' : ''}${x.seconds}s` : `${fmtW(x.weight)}×${x.reps ?? '—'}`);
+  const parts = l.sets.map(x => x.seconds != null ? `${x.weight != null ? fmtW(x.weight) + '×' : ''}${fmtSecs(x.seconds)}` : `${fmtW(x.weight)}×${x.reps ?? '—'}`);
   return `<div class="muted small">Last (${fmtShort(l.at)}): ${parts.join(', ')}</div>`;
 }
 
@@ -542,12 +672,12 @@ function vSession() {
       const running = s.timed && s.timed.e === ei && s.timed.s === si;
       const w = `<span class="unit" data-u="${unit()}"><input class="num" inputmode="decimal" data-set data-e="${ei}" data-s="${si}" data-field="weight" value="${x.weight ?? ''}" placeholder="—" aria-label="Weight"></span>`;
       const second = timed
-        ? `<span class="unit" data-u="s"><input class="num" inputmode="numeric" data-set data-e="${ei}" data-s="${si}" data-field="seconds" value="${x.seconds ?? ''}" aria-label="Seconds"></span>`
+        ? `<span class="unit" data-u=""><input class="num" data-set data-e="${ei}" data-s="${si}" data-field="seconds" value="${durInput(x.seconds)}" aria-label="Time"></span>`
         : `<span class="unit" data-u="reps"><input class="num" inputmode="numeric" data-set data-e="${ei}" data-s="${si}" data-field="reps" value="${x.reps ?? ''}" aria-label="Reps"></span>`;
       let main, action;
       if (running) {
-        main = `<span class="countdown" id="timed-left"></span>`;
-        action = `<button class="check primary" data-act="timedStop" aria-label="Stop">■</button>`;
+        main = `<button class="countdown" id="timed-left" data-act="timerOpen" aria-label="Open timer"></button>`;
+        action = `<button class="check primary" data-act="timerDone" aria-label="Stop">■</button>`;
       } else {
         main = w + second;
         action = timed && x.status !== 'done'
@@ -559,12 +689,14 @@ function vSession() {
         : x.status === 'skipped' ? `<button class="skip" data-act="unskip" data-e="${ei}" data-s="${si}">undo</button>` : '<span></span>';
       return `<div class="set ${x.status}"><span class="n">${si + 1}</span>${main}${action}${skip}</div>`;
     }).join('');
+    const canRemove = e.extra && !e.sets.some(x => x.status === 'done');
     return `<section class="card ex ${complete ? 'complete' : ''}">
-      <div class="row spread"><h2>${esc(e.name)}</h2>
-        <span class="muted small">${e.sets.length} × ${timed ? e.target + 's' : e.target}${e.rest ? ` · rest ${e.rest}s` : ''}</span></div>
+      <div class="row spread"><h2>${esc(e.name)} ${e.extra ? '<span class="tag">extra</span>' : ''}</h2>
+        <span class="row"><span class="muted small">${e.sets.length} × ${timed ? fmtSecs(e.target) : e.target}${e.rest ? ` · rest ${e.rest}s` : ''}</span>
+        ${canRemove ? `<button class="icon danger" data-act="removeEntry" data-e="${ei}" aria-label="Remove from workout">✕</button>` : ''}</span></div>
       <div class="notes ${notes ? '' : 'empty'}" data-act="editNotes" data-ex="${e.exerciseId}">${notes ? '⚙ ' + esc(notes) : '+ Add machine settings'}</div>
       ${lastLine(e.exerciseId)}
-      <div class="set-head"><span>#</span><span>${unit()}</span><span>${timed ? 'sec' : 'reps'}</span><span></span><span></span></div>
+      <div class="set-head"><span>#</span><span>${unit()}</span><span>${timed ? 'time' : 'reps'}</span><span></span><span></span></div>
       <div class="sets">${sets}</div>
     </section>`;
   }).join('');
@@ -574,21 +706,46 @@ function vSession() {
         <button class="primary" data-act="finish">Finish</button></div>
       <div class="progress"><i style="width:${total ? (done / total) * 100 : 0}%"></i></div>
     </div>
-    ${entries}
+    ${entries || `<section class="card"><p class="muted">Nothing logged yet. Add the first exercise you're doing.</p></section>`}
+    <button class="big ${entries ? 'subtle' : 'primary'}" data-act="addExtra" style="margin-top:4px">+ Add exercise</button>
     <p style="margin-top:24px"><button class="danger" data-act="discard">Discard workout</button></p>`;
+}
+
+function vTimer() {
+  const s = activeSession(), tm = curTimer(s);
+  if (!tm) return `<div class="timer-page"><div></div><p class="muted">No timer running.</p><a class="btn big" href="#/session">Back to workout</a></div>`;
+  const timed = !!s.timed;
+  return `<div class="timer-page ${tm.paused ? 'paused' : ''}">
+    <div class="tp-top"><button data-act="timerMin">⌄ Workout</button><span class="sw js-sw muted"></span></div>
+    <div class="tp-label">${esc(timerLabel(s))}</div>
+    <div class="tp-ring">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" class="track"/>
+        <circle cx="50" cy="50" r="45" class="prog" id="tp-ring" style="stroke-dasharray:${RING};stroke-dashoffset:${RING * (1 - timerFrac(tm))}"/></svg>
+      <div class="tp-time" id="tp-time" role="timer">${fmtDur(timeLeft(tm) + 999)}</div>
+      ${tm.paused ? '<div class="tp-paused">Paused</div>' : ''}
+    </div>
+    <div class="tp-next"><span class="muted small">${timed ? 'After this' : 'Up next'}</span><br>${esc(nextDetail(s, s.timed))}</div>
+    <div class="tp-btns">
+      <button data-act="timerSub">−15s</button>
+      <button data-act="timerPause">${tm.paused ? '▶ Resume' : '❚❚ Pause'}</button>
+      <button data-act="timerAdd">+15s</button>
+    </div>
+    <button class="primary big" data-act="${timed ? 'timerDone' : 'timerSkip'}">${timed ? 'Done — stop timer' : 'Skip rest'}</button>
+  </div>`;
 }
 
 function vHistory() {
   const list = finished();
   const ws = weekStart(now());
   const weeks = Array.from({ length: 8 }, (_, i) => addDays(ws, -7 * i));
-  const table = `<table class="weeks"><thead><tr><th>Week of</th>${state.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead>
+  const anyFree = state.sessions.some(x => x.status === 'finished' && !x.planId);
+  const table = `<table class="weeks"><thead><tr><th>Week of</th>${state.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}${anyFree ? '<th>Free</th>' : ''}</tr></thead>
     <tbody>${weeks.map(w => {
       const c = weekCounts(w);
       return `<tr><td>${fmtShort(w)}</td>${state.plans.map(p => {
         const n = c[p.id] || 0;
         return `<td class="${p.target && n >= p.target ? 'hit' : ''}">${n}${p.target ? `<span class="muted small">/${p.target}</span>` : ''}</td>`;
-      }).join('')}</tr>`;
+      }).join('')}${anyFree ? `<td>${c.free || 0}</td>` : ''}</tr>`;
     }).join('')}</tbody></table>`;
   return `<h1>History</h1>
     <section class="card">${table}</section>
@@ -604,10 +761,10 @@ function vSessionDetail(id) {
   return `<p><a href="#/history">‹ History</a></p>
     <h1>${esc(s.planName)}</h1>
     <p class="muted">${fmtDate(s.startedAt)} · ${fmtTime(s.startedAt)} · ${s.endedAt ? fmtDur(s.endedAt - s.startedAt) : 'in progress'} · ${doneCount(s)}/${totalSets(s)} sets</p>
-    ${s.entries.map(e => `<section class="card"><h2>${esc(e.name)}</h2>
+    ${s.entries.map(e => `<section class="card"><h2>${esc(e.name)} ${e.extra ? '<span class="tag">extra</span>' : ''}</h2>
       ${e.sets.map((x, i) => `<div class="log-set ${x.status}"><span class="muted">${i + 1}.</span>
         <span>${x.weight != null ? fmtW(x.weight) + ' ' + unit() : 'bodyweight'}</span>
-        <span>× ${e.type === 'timed' ? (x.seconds ?? '—') + 's' : (x.reps ?? '—')}</span>
+        <span>× ${e.type === 'timed' ? fmtSecs(x.seconds) : (x.reps ?? '—')}</span>
         <span>${x.status === 'done' ? '✓' : 'skipped'}</span></div>`).join('')}
     </section>`).join('')}
     ${s.status === 'finished' ? `<p style="margin-top:24px"><button class="danger" data-act="delSession" data-id="${s.id}">Delete this workout</button></p>` : ''}`;
@@ -634,10 +791,11 @@ function vSettings() {
         </div></div>
       ${tog('sound', 'Beep when timer ends')}
       ${tog('vibrate', 'Vibrate when timer ends')}
+      ${tog('timerPage', 'Open timer full screen')}
       ${tog('keepAwake', 'Keep screen on during workout')}
       <button data-act="testAlert">Test alert</button>
       <p class="muted small">${Native
-        ? 'If you leave the app or lock the phone, a notification tells you when a timer ends.'
+        ? 'A live countdown shows in your notifications, and you get an alert when a timer ends, even with the phone locked.'
         : "Timers can only alert while the app is open. Keep the screen on so you don't miss the end of a rest. Vibration doesn't work on iPhone."}</p>
     </section>
     <section class="card">
@@ -659,12 +817,14 @@ function sessionSet(el) {
 
 const acts = {
   start: el => startSession(el.dataset.plan),
+  freestyle: startFreestyle,
   toggle: el => {
     const { s, e, si, set } = sessionSet(el);
     if (!set) return;
-    if (set.status === 'done') { set.status = 'pending'; delete set.doneAt; }
-    else markDone(s, e, si);
-    save(); render();
+    if (set.status === 'done') { set.status = 'pending'; delete set.doneAt; save(); return render(); }
+    markDone(s, e, si);
+    save();
+    if (s.rest) openTimer(); else render();
   },
   skip: el => { const { set } = sessionSet(el); if (set) { set.status = 'skipped'; save(); render(); } },
   unskip: el => { const { set } = sessionSet(el); if (set) { set.status = 'pending'; save(); render(); } },
@@ -673,27 +833,56 @@ const acts = {
     if (!set) return;
     const secs = set.seconds || s.entries[e].target || 60;
     s.rest = null;
-    s.timed = { e, s: si, startedAt: now(), endsAt: now() + secs * 1000 };
-    save(); render();
+    s.timed = { e, s: si, endsAt: now() + secs * 1000, total: secs * 1000 };
+    save(); openTimer();
   },
-  timedStop: () => {
+  timerDone: () => { // stop a timed set early; logs the time actually done
     const s = activeSession();
     if (!s || !s.timed) return;
-    const { e, s: si, startedAt } = s.timed;
+    const { e, s: si, total } = s.timed;
+    const elapsed = (total || 0) - Math.max(0, timeLeft(s.timed));
     s.timed = null;
-    s.entries[e].sets[si].seconds = Math.max(1, Math.round((now() - startedAt) / 1000));
+    s.entries[e].sets[si].seconds = Math.max(1, Math.round(elapsed / 1000));
     markDone(s, e, si);
+    save();
+    if (s.rest) openTimer(); else closeTimer();
+  },
+  timerSkip: () => { const s = activeSession(); if (s) { s.rest = null; save(); closeTimer(); } },
+  timerAdd: () => {
+    const tm = curTimer(activeSession());
+    if (!tm) return;
+    if (tm.paused) tm.remaining += 15000; else tm.endsAt += 15000;
+    tm.total = (tm.total || 0) + 15000;
     save(); render();
   },
-  restAdd: () => { const s = activeSession(); if (s?.rest) { s.rest.endsAt += 15000; s.rest.total += 15000; save(); tick(); } },
-  restSkip: () => { const s = activeSession(); if (s) { s.rest = null; save(); tick(); } },
+  timerSub: () => {
+    const tm = curTimer(activeSession());
+    if (!tm) return;
+    if (tm.paused) tm.remaining = Math.max(1000, tm.remaining - 15000);
+    else tm.endsAt = Math.max(now() + 1000, tm.endsAt - 15000);
+    save(); render();
+  },
+  timerPause: () => {
+    const tm = curTimer(activeSession());
+    if (!tm) return;
+    if (tm.paused) { tm.endsAt = now() + tm.remaining; delete tm.paused; delete tm.remaining; }
+    else { tm.remaining = Math.max(0, tm.endsAt - now()); tm.paused = true; }
+    save(); render();
+  },
+  timerOpen: () => openTimer(true),
+  timerMin: () => closeTimer(),
+  addExtra: () => { extraPushed = route()[0] === 'session'; location.hash = '#/item/session/new'; },
+  removeEntry: el => {
+    const s = activeSession(), i = +el.dataset.e, e = s?.entries[i];
+    if (!e || !confirm(`Remove ${e.name} from this workout?`)) return;
+    s.entries.splice(i, 1);
+    if (s.timed) { if (s.timed.e === i) s.timed = null; else if (s.timed.e > i) s.timed.e--; }
+    save(); render();
+  },
   finish: finishSession,
   discard: () => {
     const s = activeSession();
-    if (!s || !confirm('Discard this workout? Nothing from it will be saved.')) return;
-    state.sessions = state.sessions.filter(x => x.id !== s.id);
-    state.active = null;
-    save(); go('#/home');
+    if (s && confirm('Discard this workout? Nothing from it will be saved.')) discardSession(s);
   },
   editNotes: el => {
     const ex = state.exercises[el.dataset.ex];
@@ -730,8 +919,11 @@ const acts = {
   },
   saveItem: () => {
     const form = document.getElementById('itemform');
-    const p = plan(form.dataset.plan);
-    const it = p.items.find(i => i.id === form.dataset.item);
+    const sessionMode = form.dataset.plan === 'session';
+    const s = sessionMode ? activeSession() : null;
+    if (sessionMode && !s) return go('#/home');
+    const p = sessionMode ? plan(s.planId) : plan(form.dataset.plan);
+    const it = !sessionMode && p ? p.items.find(i => i.id === form.dataset.item) : null;
     const val = id => (document.getElementById(id)?.value ?? '').trim();
     const name = val('f-name');
     if (!name) { toast('Give the exercise a name'); return; }
@@ -753,9 +945,19 @@ const acts = {
       exerciseId: ex.id,
       sets: Math.max(1, Math.round(num(val('f-sets')) || 3)),
       reps: type === 'reps' ? Math.max(1, Math.round(num(val('f-reps')) || 10)) : null,
-      seconds: type === 'timed' ? Math.max(1, Math.round(num(val('f-secs')) || 60)) : null,
+      seconds: type === 'timed' ? Math.max(1, parseDur(val('f-secs')) || 60) : null,
       weight: num(val('f-weight')),
     };
+    if (sessionMode) {
+      s.entries.push(makeEntry(ex, data, true));
+      if (p && document.getElementById('f-addplan')?.checked && !p.items.some(i => i.exerciseId === ex.id)) {
+        p.items.push({ id: uid(), ...data });
+      }
+      save();
+      scrollToEnd = true;
+      if (extraPushed) { extraPushed = false; return history.back(); }
+      return go('#/session', true);
+    }
     if (it) Object.assign(it, data);
     else p.items.push({ id: uid(), ...data });
     save(); go('#/plan/' + p.id);
@@ -787,15 +989,16 @@ document.addEventListener('change', ev => {
   if (el.matches('[data-set]')) {
     const { s, e, si, set } = sessionSet(el);
     if (!set) return;
-    const f = el.dataset.field, old = set[f], v = num(el.value);
+    const f = el.dataset.field, old = set[f], v = f === 'seconds' ? parseDur(el.value) : num(el.value);
     set[f] = v;
+    if (f === 'seconds') el.value = durInput(v);
     // Carry the new value forward to later unticked sets that still had the old value.
     const sets = s.entries[e].sets;
     for (let j = si + 1; j < sets.length; j++) {
       if (sets[j].status === 'pending' && sets[j][f] === old) {
         sets[j][f] = v;
         const inp = view.querySelector(`[data-set][data-e="${e}"][data-s="${j}"][data-field="${f}"]`);
-        if (inp) inp.value = v ?? '';
+        if (inp) inp.value = f === 'seconds' ? durInput(v) : (v ?? '');
       }
     }
     save();

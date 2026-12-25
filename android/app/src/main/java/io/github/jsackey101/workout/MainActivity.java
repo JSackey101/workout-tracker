@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(TimerNotificationPlugin.class); // must come before super.onCreate
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

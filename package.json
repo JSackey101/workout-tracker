@@ -1,6 +1,6 @@
 {
   "name": "workout-tracker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Offline workout tracker \u2014 web app (GitHub Pages) and Android app (Capacitor)",
   "scripts": {

@@ -232,3 +232,39 @@ body.flash #restbar, body.flash .session-head { animation: flash .8s 3; }
 
 label.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; }
 label.toggle input { width: 26px; height: 26px; min-height: 0; flex: none; accent-color: var(--accent); }
+
+/* Timer page (rest + timed sets) */
+body.timer-mode #nav, body.timer-mode #restbar { display: none; }
+body.timer-mode main { padding-bottom: calc(16px + var(--safe-b)); }
+.timer-page {
+  min-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - var(--safe-b));
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  gap: 14px; text-align: center;
+}
+.tp-top { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+.tp-label { font-size: 1.35rem; font-weight: 700; }
+.tp-ring { position: relative; width: min(84vw, 50vh, 400px); aspect-ratio: 1; }
+.tp-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.tp-ring circle { fill: none; stroke-width: 6; }
+.tp-ring .track { stroke: var(--surface-2); }
+.tp-ring .prog { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .25s linear; }
+.tp-time {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: clamp(3.5rem, 21vw, 7.5rem); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
+.tp-paused { position: absolute; left: 0; right: 0; bottom: 22%; color: var(--warn); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.timer-page.paused .tp-time { animation: blink 1.2s steps(2) infinite; }
+.timer-page.paused .prog { stroke: var(--warn); }
+@keyframes blink { 50% { opacity: .35; } }
+.tp-next { font-size: 1.05rem; padding: 0 8px; }
+.tp-btns { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 10px; width: 100%; }
+.tp-btns button { min-height: 64px; font-size: 1.1rem; }
+.timer-page > .big { margin-bottom: 4px; }
+body.flash .timer-page { animation: flash .8s 3; }
+
+/* Rest bar: tap to open the timer page */
+.rest-open { flex: 1; background: none; border: 0; padding: 0; justify-content: flex-start; gap: 10px; min-height: 44px; }
+.set button.countdown { background: none; border: 0; padding: 0; min-height: 48px; }
+
+.subtle { background: transparent; border-style: dashed; }
+.ex h2 .tag { vertical-align: middle; margin-left: 4px; }
